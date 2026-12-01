@@ -1,6 +1,7 @@
 import { TopNavigation, TopNavigationBackButton, Paragraph } from '@toss/tds-mobile';
 import type { AnimalPharmacy } from '../domain/types';
 import { ComplianceNotice } from '../components/ComplianceNotice';
+import { reviewRequest } from '../lib/reviewRequest';
 
 type AnimalPharmacyDetailPageProps = {
   pharmacy: AnimalPharmacy;
@@ -16,7 +17,8 @@ export function AnimalPharmacyDetailPage({ pharmacy, onBack }: AnimalPharmacyDet
       />
       <Paragraph typography="st11" style={{ padding: '8px 16px' }}>{pharmacy.address}</Paragraph>
       {pharmacy.phone && (
-        <a href={`tel:${pharmacy.phone}`}>
+        // 기본 동작(전화 걸기)을 막지 않고 리뷰 요청만 덧붙인다
+        <a href={`tel:${pharmacy.phone}`} onClick={() => void reviewRequest.requestOnce()}>
           <Paragraph typography="st11" color="blue500" style={{ padding: '0 16px 8px' }}>
             {pharmacy.phone}
           </Paragraph>

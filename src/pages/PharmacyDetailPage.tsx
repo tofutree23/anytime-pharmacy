@@ -2,6 +2,7 @@ import { TopNavigation, TopNavigationBackButton, List, ListRow, Paragraph, Badge
 import type { Pharmacy, DutyTime } from '../domain/types';
 import { getTodayDutyKey } from '../domain/businessHours';
 import { ComplianceNotice } from '../components/ComplianceNotice';
+import { reviewRequest } from '../lib/reviewRequest';
 
 const DAY_LABELS: Array<[keyof DutyTime, string]> = [
   ['mon', '월요일'],
@@ -39,7 +40,8 @@ export function PharmacyDetailPage({ pharmacy, onBack }: PharmacyDetailPageProps
         {pharmacy.address}
       </Paragraph>
       {pharmacy.phone && (
-        <a href={`tel:${pharmacy.phone}`}>
+        // 기본 동작(전화 걸기)을 막지 않고 리뷰 요청만 덧붙인다
+        <a href={`tel:${pharmacy.phone}`} onClick={() => void reviewRequest.requestOnce()}>
           <Paragraph typography="st11" color="blue500" style={{ padding: '0 16px 8px' }}>
             {pharmacy.phone}
           </Paragraph>
