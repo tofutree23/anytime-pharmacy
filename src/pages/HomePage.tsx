@@ -9,7 +9,6 @@ import { PharmacyCard } from '../components/PharmacyCard';
 import { AnimalPharmacyCard } from '../components/AnimalPharmacyCard';
 import { PharmacyMap } from '../components/PharmacyMap';
 import { ComplianceNotice } from '../components/ComplianceNotice';
-import { BannerAd } from '../components/BannerAd';
 import { matchesActiveFilters } from '../domain/filterPharmacies';
 import type { Place, PlaceKind } from '../domain/types';
 import { homeSearchReducer, initialHomeSearchState } from './homeSearchState';
@@ -273,7 +272,6 @@ export function HomePage({ onSelectPlace }: HomePageProps) {
             })}
           </List>
         )}
-        <BannerAd />
       </div>
     </div>
   );
