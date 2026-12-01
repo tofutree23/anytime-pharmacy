@@ -8,9 +8,11 @@ type RegionPickerProps = {
   // OS 설정 자체에서 위치 권한이 막혀 있는 경우(osPermissionDenied). 앱 안에서는
   // 재요청할 방법이 없으므로 "내 위치 근처" 버튼 대신 설정 안내 문구만 보여준다.
   locationBlocked?: boolean;
+  // 위치 요청 중이면 "내 위치 근처" 행에 표시해 다시 눌러도 요청하지 않음을 알린다.
+  locating?: boolean;
 };
 
-export function RegionPicker({ onSelect, onUseCurrentLocation, locationBlocked }: RegionPickerProps) {
+export function RegionPicker({ onSelect, onUseCurrentLocation, locationBlocked, locating }: RegionPickerProps) {
   return (
     <div>
       <Top
@@ -33,7 +35,7 @@ export function RegionPicker({ onSelect, onUseCurrentLocation, locationBlocked }
       <List>
         {onUseCurrentLocation && (
           <ListRow
-            contents={<ListRow.Texts type="1RowTypeA" top="내 위치 근처" />}
+            contents={<ListRow.Texts type="1RowTypeA" top={locating ? '내 위치를 확인하는 중이에요...' : '내 위치 근처'} />}
             onClick={onUseCurrentLocation}
           />
         )}

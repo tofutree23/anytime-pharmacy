@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { Top, Paragraph, ChipItem, ChipItemRightIcon, List, SegmentedControl } from '@toss/tds-mobile';
+import { Top, Paragraph, ChipItem, ChipItemRightIcon, List, SegmentedControl, Button, useToast } from '@toss/tds-mobile';
 import { useLocation } from '../hooks/useLocation';
 import { usePharmacies } from '../hooks/usePharmacies';
 import { usePharmaciesInBounds, type MapBounds } from '../hooks/usePharmaciesInBounds';
@@ -11,10 +11,16 @@ import { PharmacyMap } from '../components/PharmacyMap';
 import { ComplianceNotice } from '../components/ComplianceNotice';
 import { matchesActiveFilters } from '../domain/filterPharmacies';
 import type { Place, PlaceKind } from '../domain/types';
-import { homeSearchReducer, initialHomeSearchState } from './homeSearchState';
+import { lastRegion } from '../lib/lastRegion';
+import {
+  createInitialHomeSearchState,
+  homeSearchReducer,
+  INITIAL_ACTIVE_FILTERS,
+  resolveHomeView,
+} from './homeSearchState';
 
-// 위치 권한이 없거나 GPS 요청이 실패한 사용자만 보는 화면이라(대다수는 지도/목록
-// 화면으로 바로 감), 초기 청크에서 빼서 필요할 때만 불러온다.
+// 진입 직후에는 기본 지역이나 마지막 지역의 홈이 바로 보이고, 지역 선택 화면은 위치 칩을
+// 눌렀을 때만 열린다. 그래서 초기 청크에서 빼서 필요할 때만 불러온다.
 const RegionPicker = lazy(() => import('../components/RegionPicker').then((m) => ({ default: m.RegionPicker })));
 
 type HomePageProps = {
@@ -22,17 +28,18 @@ type HomePageProps = {
 };
 
 export function HomePage({ onSelectPlace }: HomePageProps) {
-  const { state: locationState, requestAgain: requestLocationAgain } = useLocation();
-  const [searchState, dispatchSearch] = useReducer(homeSearchReducer, initialHomeSearchState);
-  const { regionPrefix, manualRegionOverride, bounds, mapRevision } = searchState;
-  // GPS 권한이 허용된 상태에서도 사용자가 헤더의 위치 필을 눌러 "지역 직접 선택" 흐름으로
-  // 강제 진입할 수 있게 하는 플래그. 이게 없으면 GPS가 granted인 동안은 regionPrefix를
-  // null로 되돌려도 query가 즉시 nearby로 재계산되어 RegionPicker가 전혀 보이지 않는다.
-  const [activeFilters, setActiveFilters] = useState<FilterKey[]>([]);
+  const { state: locationState, request: requestLocation } = useLocation();
+  const { openToast } = useToast();
+  // 첫 렌더에서 마지막 지역(없으면 기본 지역)으로 시작해, 로딩 화면이나 권한 팝업 없이 홈이 보이게 한다.
+  const [searchState, dispatchSearch] = useReducer(homeSearchReducer, lastRegion.load(), createInitialHomeSearchState);
+  const { regionPrefix, bounds, mapRevision } = searchState;
+  const [activeFilters, setActiveFilters] = useState<FilterKey[]>(INITIAL_ACTIVE_FILTERS);
   const [kind, setKind] = useState<PlaceKind>('pharmacy');
 
-  // regionPrefix가 있으면(사용자가 명시적으로 지역을 골랐다면) GPS가 granted이더라도
-  // 지역 검색을 우선한다. GPS 우선순위는 regionPrefix가 비어 있을 때만 적용된다.
+  const view = resolveHomeView(searchState, locationState.status === 'granted');
+
+  // regionPrefix가 있으면 GPS가 granted이더라도 지역 검색을 우선한다. 내 주변 모드는
+  // regionPrefix가 비어 있고 좌표가 있을 때만 적용된다.
   const query = regionPrefix
     ? { type: 'region' as const, regionPrefix }
     : locationState.status === 'granted'
@@ -94,42 +101,60 @@ export function HomePage({ onSelectPlace }: HomePageProps) {
 
   // 헤더의 위치 필을 눌렀을 때 실행된다. regionPrefix를 비우고 manualRegionOverride를
   // 켜서 GPS가 granted 상태로 남아 있더라도 RegionPicker로 강제 진입시킨다.
-  // GPS를 다시 요청하지는 않는다 — requestAgain()을 호출하면 locationState가 잠깐
-  // 'loading'으로 바뀌어 RegionPicker 대신 로딩 화면이 먼저 뜨고, GPS 응답이 느리거나
-  // 멈추면 그 상태에 갇힐 수 있다. 사용자가 실제로 지역을 고르면 override는 해제된다.
+  // 위치를 다시 요청하지는 않는다 - 요청 중 상태가 화면을 가리면 응답이 느릴 때 갇힐 수 있다.
   const changeRegion = () => {
     dispatchSearch({ type: 'open-region-picker' });
   };
 
+  // 요청이 끝났을 때 그 사이 사용자가 지역을 골랐는지 알아내는 카운터. 값이 달라졌으면
+  // 늦게 온 위치 결과가 사용자의 선택을 덮어쓰지 않게 한다.
+  const regionSelectionRef = useRef(0);
+  // 렌더 클로저의 state.status는 다시 렌더되기 전 두 번째 클릭을 못 막아서 따로 둔다.
+  const requestingRef = useRef(false);
+
   const selectRegion = (region: string) => {
+    regionSelectionRef.current += 1;
+    lastRegion.save(region);
     dispatchSearch({ type: 'select-region', regionPrefix: region });
   };
 
-  const returnToCurrentLocation = () => {
-    if (locationState.status !== 'granted') return;
-    dispatchSearch({ type: 'return-to-current-location' });
+  // 권한이 이미 허용돼 조용히 복원된 경우를 reducer가 touched로 걸러 준다.
+  useEffect(() => {
+    if (locationState.status === 'granted') dispatchSearch({ type: 'auto-locate' });
+  }, [locationState.status]);
+
+  const findNearby = async () => {
+    if (locationState.status === 'loading' || requestingRef.current) return;
+    if (locationState.status === 'granted') {
+      dispatchSearch({ type: 'return-to-current-location' });
+      return;
+    }
+    requestingRef.current = true;
+    const selectionAtStart = regionSelectionRef.current;
+    try {
+      const result = await requestLocation();
+      if (!result || regionSelectionRef.current !== selectionAtStart) return;
+      if (result.status === 'granted') {
+        dispatchSearch({ type: 'return-to-current-location' });
+      } else if (result.status === 'fallback') {
+        openToast('위치를 가져오지 못했어요. 지역을 직접 골라 주세요.');
+      } else if (result.status === 'blocked') {
+        openToast('설정 앱에서 위치 권한을 켜면 내 주변 약국을 찾을 수 있어요.');
+      }
+    } finally {
+      requestingRef.current = false;
+    }
   };
 
-  if (locationState.status === 'loading') {
-    return <Paragraph typography="st10">위치 정보를 확인하는 중이에요...</Paragraph>;
-  }
-
-  if (!regionPrefix && (locationState.status === 'fallback' || locationState.status === 'blocked' || manualRegionOverride)) {
-    // granted 상태(헤더 필로 진입)면 이미 있는 좌표로 그냥 돌아가면 되고, fallback 상태
-    // (거부/타임아웃)면 requestLocationAgain이 앱인토스 재요청 다이얼로그를 다시 띄운다.
+  if (view === 'region-picker') {
     // blocked 상태(OS 설정 자체에서 막힘)는 앱 안에서 재요청할 방법이 없으므로 버튼
     // 자체를 없애고 RegionPicker가 설정 안내 문구를 보여주게 한다.
-    const onUseCurrentLocation =
-      locationState.status === 'granted'
-        ? returnToCurrentLocation
-        : locationState.status === 'blocked'
-          ? undefined
-          : requestLocationAgain;
     return (
       <Suspense fallback={null}>
         <RegionPicker
           onSelect={selectRegion}
-          onUseCurrentLocation={onUseCurrentLocation}
+          onUseCurrentLocation={locationState.status === 'blocked' ? undefined : findNearby}
+          locating={locationState.status === 'loading'}
           locationBlocked={locationState.status === 'blocked'}
         />
       </Suspense>
@@ -183,6 +208,20 @@ export function HomePage({ onSelectPlace }: HomePageProps) {
             <SegmentedControl.Item value="animal">동물약국</SegmentedControl.Item>
           </SegmentedControl>
         </div>
+        {view === 'region' && (
+          <div style={{ padding: '0 16px 8px' }}>
+            <Button
+              type="button"
+              display="full"
+              variant="weak"
+              loading={locationState.status === 'loading'}
+              disabled={locationState.status === 'loading'}
+              onClick={findNearby}
+            >
+              내 주변 약국 찾기
+            </Button>
+          </div>
+        )}
         {kind === 'pharmacy' && <FilterBar active={activeFilters} onToggle={toggleFilter} />}
         <div style={{ padding: '0 16px', marginTop: 12, marginBottom: 16 }}>
           {/* 지도와 목록이 완전히 같은 filteredPlaces를 받는다 — 목록에만 있고
@@ -203,7 +242,9 @@ export function HomePage({ onSelectPlace }: HomePageProps) {
             onSearchThisArea={
               isRegionMode ? null : (nextBounds: MapBounds) => dispatchSearch({ type: 'set-bounds', bounds: nextBounds })
             }
-            onReturnToCurrentLocation={locationState.status === 'granted' ? returnToCurrentLocation : null}
+            onReturnToCurrentLocation={
+              locationState.status === 'granted' ? () => dispatchSearch({ type: 'return-to-current-location' }) : null
+            }
           />
         </div>
       </div>

@@ -25,8 +25,6 @@ export function createInitialHomeSearchState(savedRegion: string | null): HomeSe
   };
 }
 
-export const initialHomeSearchState: HomeSearchState = createInitialHomeSearchState(null);
-
 export type HomeSearchAction =
   | { type: 'open-region-picker' }
   | { type: 'select-region'; regionPrefix: string }
