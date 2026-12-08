@@ -4,6 +4,7 @@ import {
   DEFAULT_REGION,
   homeSearchReducer,
   INITIAL_ACTIVE_FILTERS,
+  resolveEntryState,
   resolveHomeView,
   type HomeSearchState,
 } from './homeSearchState';
@@ -42,6 +43,21 @@ describe('createInitialHomeSearchState', () => {
 describe('INITIAL_ACTIVE_FILTERS', () => {
   it('지금 영업중 필터만 켠 상태로 시작한다', () => {
     expect(INITIAL_ACTIVE_FILTERS).toEqual(['openNow']);
+  });
+});
+
+describe('resolveEntryState', () => {
+  it.each([
+    ['/open', 'pharmacy', ['openNow']],
+    ['/night', 'pharmacy', ['night']],
+    ['/pet', 'animal', INITIAL_ACTIVE_FILTERS],
+    ['/', 'pharmacy', INITIAL_ACTIVE_FILTERS],
+    ['/open/', 'pharmacy', ['openNow']],
+    ['/night/', 'pharmacy', ['night']],
+    ['/pet/', 'animal', INITIAL_ACTIVE_FILTERS],
+    ['/unknown', 'pharmacy', INITIAL_ACTIVE_FILTERS],
+  ])('%s 경로에서 탭과 필터를 정한다', (pathname, kind, activeFilters) => {
+    expect(resolveEntryState(pathname)).toEqual({ kind, activeFilters });
   });
 });
 

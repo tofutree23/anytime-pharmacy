@@ -1,10 +1,24 @@
 import type { FilterKey } from '../components/FilterBar';
+import type { PlaceKind } from '../domain/types';
 import type { MapBounds } from '../hooks/usePharmaciesInBounds';
 
 // 주소 앞부분 일치 검색이라 정식 시도명을 쓴다.
 export const DEFAULT_REGION = '서울특별시 강남구';
 
 export const INITIAL_ACTIVE_FILTERS: FilterKey[] = ['openNow'];
+
+export function resolveEntryState(pathname: string): { kind: PlaceKind; activeFilters: FilterKey[] } {
+  switch (pathname.replace(/\/$/, '')) {
+    case '/open':
+      return { kind: 'pharmacy', activeFilters: ['openNow'] };
+    case '/night':
+      return { kind: 'pharmacy', activeFilters: ['night'] };
+    case '/pet':
+      return { kind: 'animal', activeFilters: INITIAL_ACTIVE_FILTERS };
+    default:
+      return { kind: 'pharmacy', activeFilters: INITIAL_ACTIVE_FILTERS };
+  }
+}
 
 export type HomeSearchState = {
   regionPrefix: string | null;

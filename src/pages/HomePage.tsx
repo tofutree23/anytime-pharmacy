@@ -15,7 +15,7 @@ import { lastRegion } from '../lib/lastRegion';
 import {
   createInitialHomeSearchState,
   homeSearchReducer,
-  INITIAL_ACTIVE_FILTERS,
+  resolveEntryState,
   resolveHomeView,
 } from './homeSearchState';
 
@@ -33,8 +33,9 @@ export function HomePage({ onSelectPlace }: HomePageProps) {
   // 첫 렌더에서 마지막 지역(없으면 기본 지역)으로 시작해, 로딩 화면이나 권한 팝업 없이 홈이 보이게 한다.
   const [searchState, dispatchSearch] = useReducer(homeSearchReducer, lastRegion.load(), createInitialHomeSearchState);
   const { regionPrefix, bounds, mapRevision } = searchState;
-  const [activeFilters, setActiveFilters] = useState<FilterKey[]>(INITIAL_ACTIVE_FILTERS);
-  const [kind, setKind] = useState<PlaceKind>('pharmacy');
+  const [entryState] = useState(() => resolveEntryState(window.location.pathname));
+  const [activeFilters, setActiveFilters] = useState(entryState.activeFilters);
+  const [kind, setKind] = useState(entryState.kind);
 
   const view = resolveHomeView(searchState, locationState.status === 'granted');
 
