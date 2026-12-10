@@ -1,82 +1,33 @@
 import type { DayHours, DutyTime } from './types';
+import { isKoreanHoliday } from './koreanHolidays';
 
 const DAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 
-/**
- * 주어진 Date를 한국 표준시(KST, UTC+9)로 변환하여
- * 요일(0-6)과 시간(0-23), 분(0-59)을 반환한다.
- *
- * host의 local timezone에 상관없이 항상 KST로 계산한다.
- */
-function getKstDateParts(date: Date): { dayOfWeek: number; hours: number; minutes: number } {
-  // Intl.DateTimeFormat을 사용하여 KST로 명시적 변환
-  const formatter = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'Asia/Seoul',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: false,
-  });
+// 한국의 현재 UTC+9 기준으로 옮긴 뒤 UTC getter로 호스트 타임존의 영향을 피한다.
+function kstClock(now: Date): Date {
+  return new Date(now.getTime() + KST_OFFSET_MS);
+}
 
-  const parts = formatter.formatToParts(date);
-  const partMap: Record<string, string> = {};
-  parts.forEach(({ type, value }) => {
-    partMap[type] = value;
-  });
+function dutyKeyForKstClock(clock: Date): keyof DutyTime {
+  return isKoreanHoliday(clock.getUTCFullYear(), clock.getUTCMonth() + 1, clock.getUTCDate())
+    ? 'holiday'
+    : DAY_KEYS[clock.getUTCDay()];
+}
 
-  const year = Number(partMap.year);
-  const month = Number(partMap.month) - 1; // 0-indexed
-  const day = Number(partMap.day);
-  const hours = Number(partMap.hour);
-  const minutes = Number(partMap.minute);
-
-  // 요일 계산 (Tomohiko Sakamoto's algorithm)
-  // Date 객체 사용 안 함: UTC Date로 요일을 계산하면 틀릴 수 있음
-  // 대신 년/월/일 숫자로 직접 계산
-  const q = day;
-  const m = month < 2 ? month + 13 : month + 1;
-  const y = month < 2 ? year - 1 : year;
-  const K = y % 100;
-  const J = Math.floor(y / 100);
-  const h = (q + Math.floor((13 * (m + 1)) / 5) + K + Math.floor(K / 4) + Math.floor(J / 4) - 2 * J) % 7;
-  const dayOfWeek = (h + 6) % 7; // 0 = Sunday
-
-  return { dayOfWeek, hours, minutes };
+// 공휴일을 포함해 오늘 영업시간에 쓰는 행과 상세 화면에서 강조할 행을 일치시킨다.
+export function getTodayDutyKey(now: Date): keyof DutyTime {
+  return dutyKeyForKstClock(kstClock(now));
 }
 
 function todayHours(dutyTime: DutyTime, now: Date): DayHours | null {
-  const { dayOfWeek } = getKstDateParts(now);
-  const key = DAY_KEYS[dayOfWeek];
-  return dutyTime[key];
-}
-
-/**
- * KST 기준 오늘 요일에 해당하는 DutyTime 키를 반환한다('holiday' 제외).
- * 화면에서 "오늘" 행을 강조하는 등 요일별 UI에 재사용한다.
- */
-export function getTodayDutyKey(now: Date): Exclude<keyof DutyTime, 'holiday'> {
-  const { dayOfWeek } = getKstDateParts(now);
-  return DAY_KEYS[dayOfWeek];
-}
-
-function yesterdayHours(dutyTime: DutyTime, now: Date): DayHours | null {
-  const { dayOfWeek } = getKstDateParts(now);
-  const yesterdayDayOfWeek = (dayOfWeek - 1 + 7) % 7;
-  const key = DAY_KEYS[yesterdayDayOfWeek];
-  return dutyTime[key];
+  return dutyTime[getTodayDutyKey(now)];
 }
 
 function toMinutes(hhmm: string): number {
   const hours = Number(hhmm.slice(0, 2));
   const minutes = Number(hhmm.slice(2, 4));
-  return hours * 60 + minutes;
-}
-
-function nowMinutes(now: Date): number {
-  const { hours, minutes } = getKstDateParts(now);
   return hours * 60 + minutes;
 }
 
@@ -100,8 +51,9 @@ function normalizeNextDayClose(closeMinutes: number): number {
  * 어제 영업시간이 자정을 넘기면 그 shift는 어제 open부터 오늘 close까지 이어지므로,
  * 현재가 (정규화한) 어제의 close 이전이면 영업중이다.
  */
-function isCoveredByYesterdayOvernight(dutyTime: DutyTime, now: Date, current: number): boolean {
-  const yesterdayHour = yesterdayHours(dutyTime, now);
+function isCoveredByYesterdayOvernight(dutyTime: DutyTime, clock: Date, current: number): boolean {
+  const yesterdayKey = dutyKeyForKstClock(new Date(clock.getTime() - DAY_MS));
+  const yesterdayHour = dutyTime[yesterdayKey];
   if (!yesterdayHour) return false;
 
   const yesterdayOpen = toMinutes(yesterdayHour.open);
@@ -109,16 +61,19 @@ function isCoveredByYesterdayOvernight(dutyTime: DutyTime, now: Date, current: n
 
   if (!crossesMidnight(yesterdayOpen, yesterdayClose)) return false;
 
-  return current <= normalizeNextDayClose(yesterdayClose);
+  const nextDayClose = normalizeNextDayClose(yesterdayClose);
+  return nextDayClose > 0 && current <= nextDayClose;
 }
 
-export function isOpenNow(dutyTime: DutyTime, now: Date): boolean {
-  const current = nowMinutes(now);
-  const hours = todayHours(dutyTime, now);
+export function getOpeningStatus(dutyTime: DutyTime, now: Date): 'open' | 'closed' | 'unknown' {
+  const clock = kstClock(now);
+  const current = clock.getUTCHours() * 60 + clock.getUTCMinutes();
+  const key = dutyKeyForKstClock(clock);
+  const hours = dutyTime[key];
 
   // 1) 오늘 자체 영업시간으로 커버되는지 먼저 확인한다.
   if (hours) {
-    if (isAllDaySchedule(hours)) return true;
+    if (isAllDaySchedule(hours)) return 'open';
 
     const open = toMinutes(hours.open);
     const close = toMinutes(hours.close);
@@ -126,10 +81,10 @@ export function isOpenNow(dutyTime: DutyTime, now: Date): boolean {
     if (crossesMidnight(open, close)) {
       // 오늘이 자정을 넘기는 경우 (예: 22:00 ~ 02:00, 또는 close="2500"으로 표기된 22:00~01:00).
       // 이 shift는 오늘 open부터 내일 close까지이므로 open 이후면 영업중.
-      if (current >= open) return true;
+      if (current >= open) return 'open';
     } else if (current >= open && current <= close) {
       // 같은 날짜 안에서 끝나는 정상 영업시간
-      return true;
+      return 'open';
     }
   }
 
@@ -137,7 +92,12 @@ export function isOpenNow(dutyTime: DutyTime, now: Date): boolean {
   //    어제 시작한 자정 넘김 shift가 아직 이어지는지 확인한다.
   //    오늘 영업시간이 자정을 넘기는지 여부와 무관하게 동일하게 적용한다.
   //    (예: 월 22:00~02:00, 화 09:00~18:00 → 화요일 01:00은 영업중)
-  return isCoveredByYesterdayOvernight(dutyTime, now, current);
+  if (isCoveredByYesterdayOvernight(dutyTime, clock, current)) return 'open';
+  return key === 'holiday' && !hours ? 'unknown' : 'closed';
+}
+
+export function isOpenNow(dutyTime: DutyTime, now: Date): boolean {
+  return getOpeningStatus(dutyTime, now) === 'open';
 }
 
 export function isNightHours(dutyTime: DutyTime, now: Date, nightStartHHmm = '2200'): boolean {
@@ -148,7 +108,7 @@ export function isNightHours(dutyTime: DutyTime, now: Date, nightStartHHmm = '22
   const close = toMinutes(hours.close);
 
   // 마감 시간이 심야 기준 이후(또는 자정을 넘김)면 심야 영업으로 간주
-  return close >= nightStart || close < toMinutes(hours.open);
+  return isAllDaySchedule(hours) || close >= nightStart || close < toMinutes(hours.open);
 }
 
 export function isHolidayOpen(dutyTime: DutyTime): boolean {

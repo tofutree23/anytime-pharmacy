@@ -1,6 +1,6 @@
 import { ListRow, Badge } from '@toss/tds-mobile';
 import type { Pharmacy } from '../domain/types';
-import { isOpenNow } from '../domain/businessHours';
+import { getOpeningStatus } from '../domain/businessHours';
 import { formatDistance } from '../domain/formatDistance';
 
 type PharmacyCardProps = {
@@ -9,7 +9,8 @@ type PharmacyCardProps = {
 };
 
 export function PharmacyCard({ pharmacy, onClick }: PharmacyCardProps) {
-  const open = isOpenNow(pharmacy.dutyTime, new Date());
+  const status = getOpeningStatus(pharmacy.dutyTime, new Date());
+  const open = status === 'open';
   // 지역 조회에는 기준점이 없어 거리가 없다. 이 경우 거리 표기를 생략한다.
   const bottom =
     pharmacy.distanceMeters != null
@@ -27,7 +28,7 @@ export function PharmacyCard({ pharmacy, onClick }: PharmacyCardProps) {
       contents={<ListRow.Texts type="2RowTypeA" top={pharmacy.name} bottom={bottom} />}
       right={
         <Badge variant="fill" color={open ? 'blue' : 'elephant'} size="small">
-          {open ? '영업중' : '영업종료'}
+          {open ? '영업중' : status === 'unknown' ? '시간 미등록' : '영업종료'}
         </Badge>
       }
       withTouchEffect

@@ -25,8 +25,6 @@ type PharmacyDetailPageProps = {
 };
 
 export function PharmacyDetailPage({ pharmacy, onBack }: PharmacyDetailPageProps) {
-  // businessHours.ts의 KST 기준 로직을 그대로 재사용해 "오늘" 요일을 계산한다.
-  // (raw Date.getDay()는 호스트 타임존에 따라 요일이 어긋날 수 있어 사용하지 않는다.)
   const todayKey = getTodayDutyKey(new Date());
 
   return (
@@ -75,7 +73,7 @@ export function PharmacyDetailPage({ pharmacy, onBack }: PharmacyDetailPageProps
               }
               right={
                 <Paragraph typography="st11">
-                  {hours ? `${formatHHmm(hours.open)} ~ ${formatHHmm(hours.close)}` : '휴무'}
+                  {hours ? `${formatHHmm(hours.open)} ~ ${formatHHmm(hours.close)}` : key === 'holiday' ? '시간 미등록' : '휴무'}
                 </Paragraph>
               }
             />
