@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { isOpenNow, isNightHours, is24Hours, isHolidayOpen } from './businessHours';
-import type { DutyTime } from './types';
+import { matchesActiveFilters } from './filterPharmacies';
+import type { DutyTime, Pharmacy } from './types';
 
 const baseDutyTime: DutyTime = {
   mon: { open: '0900', close: '1800' },
@@ -14,6 +15,35 @@ const baseDutyTime: DutyTime = {
 };
 
 describe('isOpenNow', () => {
+  it.each(['0000', '2400'])('00:00부터 %s까지 24시간 영업이면 정오에도 영업 중이다', (close) => {
+    const dutyTime: DutyTime = { ...baseDutyTime, mon: { open: '0000', close } };
+    const now = new Date('2026-08-17T12:00:00+09:00');
+    expect(is24Hours(dutyTime, now)).toBe(true);
+    expect(isOpenNow(dutyTime, now)).toBe(true);
+
+    const pharmacy: Pharmacy = {
+      id: 'test-pharmacy',
+      kind: 'pharmacy',
+      name: '테스트 약국',
+      address: '',
+      phone: null,
+      lat: 0,
+      lng: 0,
+      source: 'test',
+      updatedAt: now.toISOString(),
+      distanceMeters: null,
+      dutyTime,
+    };
+    expect(matchesActiveFilters(pharmacy, ['openNow'], now)).toBe(true);
+    expect(matchesActiveFilters(pharmacy, ['openNow', 'allDay'], now)).toBe(true);
+  });
+
+  it('자정이 아닌 같은 시각의 시작과 마감을 24시간 영업으로 보지 않는다', () => {
+    const dutyTime: DutyTime = { ...baseDutyTime, mon: { open: '0900', close: '0900' } };
+    const now = new Date('2026-08-17T12:00:00+09:00');
+    expect(isOpenNow(dutyTime, now)).toBe(false);
+  });
+
   it('영업시간 내면 true를 반환한다', () => {
     // 2026-08-17은 월요일
     const now = new Date('2026-08-17T10:00:00+09:00');

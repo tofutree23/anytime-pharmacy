@@ -118,6 +118,8 @@ export function isOpenNow(dutyTime: DutyTime, now: Date): boolean {
 
   // 1) 오늘 자체 영업시간으로 커버되는지 먼저 확인한다.
   if (hours) {
+    if (isAllDaySchedule(hours)) return true;
+
     const open = toMinutes(hours.open);
     const close = toMinutes(hours.close);
 
@@ -158,9 +160,11 @@ export function isHolidayOpen(dutyTime: DutyTime): boolean {
 // 확인한 값으로, 하나만 잡으면 표기가 다른 절반이 필터에서 누락된다. 심야 영업(마감이
 // 늦은 정도)과는 별개 개념이라 별도 필터로 구분한다 — 22시 마감도 "심야 영업"이지만
 // "24시간 영업"은 아니다.
+function isAllDaySchedule(hours: DayHours): boolean {
+  return hours.open === '0000' && (hours.close === '2400' || hours.close === '0000');
+}
+
 export function is24Hours(dutyTime: DutyTime, now: Date): boolean {
   const hours = todayHours(dutyTime, now);
-  if (!hours) return false;
-  if (hours.open !== '0000') return false;
-  return hours.close === '2400' || hours.close === '0000';
+  return hours !== null && isAllDaySchedule(hours);
 }
